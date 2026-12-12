@@ -118,6 +118,27 @@
   width: 100%;
 }
 
+.error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: rgba(226, 86, 107, 0.14);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.error-banner button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+
 header {
   display: flex;
   justify-content: space-between;

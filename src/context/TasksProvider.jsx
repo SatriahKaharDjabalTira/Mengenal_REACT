@@ -1,100 +1,115 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { taskService } from "../services/taskService";
 import { TasksContext } from "./tasksContext";
 
 export function TasksProvider({ children }) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const tasksRef = useRef([]);
+
+  const apply = useCallback((next) => {
+    tasksRef.current = next;
+    setTasks(next);
+  }, []);
+
+  const fail = useCallback((err) => {
+    setError(err instanceof Error ? err.message : String(err));
+  }, []);
 
   useEffect(() => {
     const controller = { cancelled: false };
-    taskService.getAll().then((data) => {
-      if (controller.cancelled) return;
-      tasksRef.current = data;
-      setTasks(data);
-      setLoading(false);
-    });
+
+    taskService
+      .getAll()
+      .then((data) => {
+        if (!controller.cancelled) apply(data);
+      })
+      .catch((err) => {
+        if (!controller.cancelled) fail(err);
+      })
+      .finally(() => {
+        if (!controller.cancelled) setLoading(false);
+      });
+
     return () => {
       controller.cancelled = true;
     };
-  }, []);
-
-  const commit = useCallback((next) => {
-    tasksRef.current = next;
-    setTasks(next);
-    taskService.saveAll(next);
-  }, []);
+  }, [apply, fail]);
 
   const addTask = useCallback(
-    (draft) => {
-      const task = {
-        id: crypto.randomUUID(),
-        title: "",
-        category: "Project",
-        priority: "medium",
-        dueDate: "",
-        notes: "",
-        done: false,
-        createdAt: Date.now(),
-        ...draft,
-      };
-      commit([task, ...tasksRef.current]);
-      return task;
+    async (draft) => {
+      try {
+        const task = await taskService.create(draft);
+        apply([task, ...tasksRef.current]);
+        return task;
+      } catch (err) {
+        fail(err);
+        return null;
+      }
     },
-    [commit]
+    [apply, fail]
   );
 
   const updateTask = useCallback(
-    (id, patch) => {
-      commit(
-        tasksRef.current.map((task) =>
-          task.id === id ? { ...task, ...patch } : task
-        )
-      );
+    async (id, patch) => {
+      try {
+        const updated = await taskService.update(id, patch);
+        apply(tasksRef.current.map((task) => (task.id === id ? updated : task)));
+        return updated;
+      } catch (err) {
+        fail(err);
+        return null;
+      }
     },
-    [commit]
+    [apply, fail]
   );
 
   const toggleTask = useCallback(
-    (id) => {
-      commit(
-        tasksRef.current.map((task) =>
-          task.id === id ? { ...task, done: !task.done } : task
-        )
-      );
+    async (id) => {
+      const current = tasksRef.current.find((task) => task.id === id);
+      if (!current) return;
+      await updateTask(id, { done: !current.done });
     },
-    [commit]
+    [updateTask]
   );
 
   const deleteTask = useCallback(
-    (id) => {
-      commit(tasksRef.current.filter((task) => task.id !== id));
+    async (id) => {
+      try {
+        await taskService.remove(id);
+        apply(tasksRef.current.filter((task) => task.id !== id));
+      } catch (err) {
+        fail(err);
+      }
     },
-    [commit]
+    [apply, fail]
   );
 
-  const clearCompleted = useCallback(() => {
-    commit(tasksRef.current.filter((task) => !task.done));
-  }, [commit]);
+  const clearCompleted = useCallback(async () => {
+    try {
+      const remaining = await taskService.clearCompleted();
+      apply(remaining);
+    } catch (err) {
+      fail(err);
+    }
+  }, [apply, fail]);
 
-  const resetTasks = useCallback(() => {
-    taskService.reset().then((data) => {
-      tasksRef.current = data;
-      setTasks(data);
-    });
-  }, []);
+  const resetTasks = useCallback(async () => {
+    try {
+      const data = await taskService.reset();
+      apply(data);
+    } catch (err) {
+      fail(err);
+    }
+  }, [apply, fail]);
 
   const value = useMemo(
     () => ({
       tasks,
       loading,
+      error,
+      clearError: () => setError(null),
       addTask,
       updateTask,
       toggleTask,
@@ -105,6 +120,7 @@ export function TasksProvider({ children }) {
     [
       tasks,
       loading,
+      error,
       addTask,
       updateTask,
       toggleTask,

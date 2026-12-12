@@ -1,71 +1,49 @@
-const STORAGE_KEY = "taskflow:v2";
+const API_URL = import.meta.env.VITE_API_URL ?? "/api/tasks";
 
-const seedTasks = [
-  {
-    id: "seed-1",
-    title: "Mempelajari React JS",
-    category: "Belajar",
-    priority: "medium",
-    dueDate: "",
-    done: false,
-    notes: "",
-    createdAt: Date.now() - 3000,
-  },
-  {
-    id: "seed-2",
-    title: "Membuat desain dashboard",
-    category: "Design",
-    priority: "high",
-    dueDate: "",
-    done: true,
-    notes: "",
-    createdAt: Date.now() - 2000,
-  },
-  {
-    id: "seed-3",
-    title: "Menyelesaikan proyek TaskFlow",
-    category: "Project",
-    priority: "high",
-    dueDate: "",
-    done: false,
-    notes: "",
-    createdAt: Date.now() - 1000,
-  },
-];
-
-function read() {
+async function request(path = "", options = {}) {
+  let res;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [...seedTasks];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [...seedTasks];
+    res = await fetch(`${API_URL}${path}`, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
   } catch {
-    return [...seedTasks];
+    throw new Error(
+      "Tidak dapat terhubung ke server. Pastikan backend berjalan (npm run dev:api)."
+    );
   }
+
+  if (!res.ok) {
+    let message = `Permintaan gagal (${res.status}).`;
+    try {
+      const data = await res.json();
+      if (data?.error) message = data.error;
+    } catch {
+      /* abaikan body yang bukan JSON */
+    }
+    throw new Error(message);
+  }
+
+  if (res.status === 204) return null;
+  return res.json();
 }
 
-function write(tasks) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
-  } catch {
-    /* storage penuh / tidak tersedia */
-  }
-}
-
-// Lapisan ini sengaja dibuat async agar mudah ditukar dengan fetch ke backend
-// sungguhan tanpa mengubah komponen/context pemanggilnya.
 export const taskService = {
-  async getAll() {
-    return read();
-  },
+  getAll: () => request(),
 
-  async saveAll(tasks) {
-    write(tasks);
-    return tasks;
-  },
+  create: (draft) =>
+    request("", { method: "POST", body: JSON.stringify(draft) }),
 
-  async reset() {
-    write(seedTasks);
-    return [...seedTasks];
-  },
+  update: (id, patch) =>
+    request(`/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+
+  remove: (id) =>
+    request(`/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  clearCompleted: () => request("/completed", { method: "DELETE" }),
+
+  reset: () => request("/reset", { method: "POST" }),
 };
